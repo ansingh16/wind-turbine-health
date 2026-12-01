@@ -23,5 +23,61 @@ uv run jupyter lab
 1. `01_data_and_signals.ipynb`: download, turbine details, signal mapping.
 2. `02_scada_and_events.ipynb`: parse SCADA and event logs, data-quality checks.
 3. `03_power_curve_eda.ipynb`: filter curtailment and downtime, power curves with air-density correction.
+4. `04_normal_behaviour_models.ipynb`: one LightGBM model per turbine for six component temperatures and for power, trained on healthy 2018-2019 data.
+5. `05_residual_monitoring.ipynb`: daily residuals relative to the fleet, EWMA control charts and alert episodes.
+6. `06_alerts_vs_event_logs.ipynb`: alerts scored against component stops in the event logs, compared with chance; three case studies.
 
-Results: TODO: fill from run
+## Results so far
+
+**Normal-behaviour models** (out-of-fold mean absolute error, 2018-2019, averaged over
+six turbines):
+
+| Target | LightGBM | Linear regression |
+|---|---|---|
+| Gear oil temperature | 1.21 °C | 2.81 °C |
+| Main bearing temperature | 1.18 °C | 2.71 °C |
+| Rotor bearing temperature | 1.19 °C | 1.26 °C |
+| Generator bearing, front / rear | 2.17 / 1.50 °C | 2.80 / 2.01 °C |
+| Stator temperature | 2.05 °C | 3.77 °C |
+| Power | 36 kW | 133 kW |
+
+**Alerts against the event logs (2020-2024).** The logs hold only six component-stop
+episodes in five years, so these numbers carry wide uncertainty. Each score is compared
+with the same alerts moved to random times.
+
+| Alerts | Stops caught | By chance | Alerts followed by a stop | By chance |
+|---|---|---|---|---|
+| Temperature above normal (109) | 4 of 6, median 32 days ahead | 56% | 9% | 5% (p = 0.03) |
+| All alerts (237) | 6 of 6 | 75% | 7% | 5% |
+
+Hot-temperature alerts are followed by a component stop about twice as often as chance,
+but their recall cannot be told apart from luck with six events. Against the thermal
+overload warnings, nothing beats chance.
+
+**Case studies.**
+
+- Turbine 6's gear oil ran warmer than the fleet from 2020 and crossed its limit on
+  1 January 2021, eight days after the controller's own gear bearing temperature warning.
+- Turbine 4's apparent power gain from 2022 (+5.0% in 2024 against its own anemometer)
+  disappears against the neighbours' wind speed (within ±1%): its anemometer changed,
+  not the turbine.
+- Turbine 4's main bearing reads 2.9 °C lower after a six-week sensor outage in 2023,
+  which produces a 530-day alert. The alert rule needs a reset after a sensor or
+  component is replaced, and the SCADA does not record when that happens.
+
+## Problems caught and how they were fixed
+
+| # | Problem | How it was caught | Fix | Effect | Notebook |
+|---|---|---|---|---|---|
+| 1 | The 2023-24 exports pad every timestamp with dozens of empty rows (13 million rows a year) | Reading them whole ran out of memory on a 15 GB machine | Read in chunks and drop rows where every kept signal is empty | Exactly one row per turbine per timestamp, no conflicting duplicates | 02 |
+| 2 | A 323.7 °C logger fault value on turbine 4's gearbox and bearing temperatures (11 days, July 2023) and turbine 2's generator bearing | Physical range check: no gear oil reading falls between 70 and 90 °C | Readings above 150 °C set to missing | 6,526 fault readings removed before any model saw them | 02 |
+| 3 | The power setpoint is not a curtailment flag: below rated wind it tracks the available wind | A first rule (setpoint below rated) removed 27% of rows in a test on 2016-2018 | Curtailed only when power actually reaches a reduced setpoint | Curtailment falls to 0.6% of rows | 03 |
+| 4 | A site-wide level shift in October-November 2017: summer curves 7-8% below the long-run curve before it | Monthly power at fixed density-normalised wind speed | Train the models on 2018 onwards | Training years free of the shift | 03 |
+| 5 | Nacelle temperature as a model input explains faults away, because the components heat the nacelle air | Compared 2023-24 residuals with and without it | Left out | Keeps turbine 1's generator bearing residual at 0.82 °C instead of 0.42 °C | 04 |
+| 6 | In-sample residuals make the training years look better than they are | In-sample error is 8-13% below out-of-fold error | Training rows get out-of-fold predictions (whole months per fold) | Alert limits are set on residuals as noisy as the monitoring ones | 04 |
+| 7 | A rotor bearing rise of about 3 °C on all six turbines (August 2020 to February 2021) would alert on every turbine | Monthly residuals per turbine move together | Subtract the fleet median residual each day | Average yearly offset 3.0 °C to 0.6 °C; rotor bearing alerts 60 to 27 | 05 |
+| 8 | Turbine 1's power alert limit was 22 kW, against 2-5 kW for the others | Limits compared across turbines | Set limits from healthy days only, leaving out days near component events | Limit 7.4 kW | 05 |
+| 9 | "All alerts catch 6 of 6 component stops" sounds perfect | Same alerts moved to random times catch 75% | Every score is reported next to its chance level | Real gain is in precision (about 2x chance), not recall | 06 |
+| 10 | Turbine 4 appeared to gain 5% in output by 2024 | Notebook 02 found its anemometers drifting apart from 2022 | Predicted power from the median wind speed of the other five turbines | Gain within ±1%: a measurement change, not better performance | 06 |
+
+Next: a hierarchical Bayesian power curve in NumPyro across the six turbines.
