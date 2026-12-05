@@ -26,6 +26,7 @@ uv run jupyter lab
 4. `04_normal_behaviour_models.ipynb`: one LightGBM model per turbine for six component temperatures and for power, trained on healthy 2018-2019 data.
 5. `05_residual_monitoring.ipynb`: daily residuals relative to the fleet, EWMA control charts and alert episodes.
 6. `06_alerts_vs_event_logs.ipynb`: alerts scored against component stops in the event logs, compared with chance; three case studies.
+7. `07_bayesian_power_curve.ipynb`: hierarchical Bayesian power curve in NumPyro (logistic, Richards and monotone spline), convergence checks, turbine shifts against the fleet.
 
 ## Results so far
 
@@ -65,6 +66,22 @@ overload warnings, nothing beats chance.
   which produces a 530-day alert. The alert rule needs a reset after a sensor or
   component is replaced, and the SCADA does not record when that happens.
 
+**Bayesian power curve** (NumPyro, 1,500 rows per turbine from 2018-2019, checked on
+another 1,500 per turbine; bias is the largest mean error in a 1 m/s bin with at least
+50 rows):
+
+| Model | LOO elpd | Holdout MAE | Largest bin bias | 90% coverage |
+|---|---|---|---|---|
+| Logistic, per-turbine midpoint and slope | 18,995 | 50.0 kW | 60 kW | 0.91 |
+| Richards, Student-t | 19,050 | 50.0 kW | 65 kW | 0.91 |
+| Monotone spline, zero-sum turbine shifts | 21,290 | 42.7 kW | 7 kW | 0.90 |
+
+The S-curves look calibrated overall but are wrong by bin: only 60% of rows at 10-11 m/s
+fall inside their 90% intervals. The spline converges (R-hat at most 1.004, at least 895
+effective draws, no divergences) once the chains start at the prior median. In 2018-2019
+the turbines sit within 0.05 m/s of the fleet curve: turbine 4 needs 0.053 m/s more wind
+(about 20 kW less at 8 m/s), turbine 5 0.041 m/s less.
+
 ## Problems caught and how they were fixed
 
 | # | Problem | How it was caught | Fix | Effect | Notebook |
@@ -80,4 +97,5 @@ overload warnings, nothing beats chance.
 | 9 | "All alerts catch 6 of 6 component stops" sounds perfect | Same alerts moved to random times catch 75% | Every score is reported next to its chance level | Real gain is in precision (about 2x chance), not recall | 06 |
 | 10 | Turbine 4 appeared to gain 5% in output by 2024 | Notebook 02 found its anemometers drifting apart from 2022 | Predicted power from the median wind speed of the other five turbines | Gain within ±1%: a measurement change, not better performance | 06 |
 
-Next: a hierarchical Bayesian power curve in NumPyro across the six turbines.
+Next: posterior predictive checks and a comparison of the turbines with uncertainty,
+including turbine 4 against its neighbours' wind.
