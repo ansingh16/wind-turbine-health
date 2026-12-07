@@ -28,6 +28,7 @@ uv run jupyter lab
 6. `06_alerts_vs_event_logs.ipynb`: alerts scored against component stops in the event logs, compared with chance; three case studies.
 7. `07_bayesian_power_curve.ipynb`: hierarchical Bayesian power curve in NumPyro (logistic, Richards and monotone spline), convergence checks, turbine shifts against the fleet.
 8. `08_power_curve_checks_and_turbines.ipynb`: posterior predictive checks; turbine shifts by year for 2018-2024 against each turbine's own anemometer and against its neighbours' wind; turbine 6's wind direction offset.
+9. `09_holdout_period.ipynb`: the power curve from the package tested on 2020-2024, years it never saw, against the IEC method of bins.
 
 ## Results so far
 
@@ -98,6 +99,21 @@ of its running neighbours:
   against its neighbours. Turbines 2 and 4 both changed anemometer readings in 2022.
 - The held-out rows are calibrated overall (9.5% outside the 90% intervals), but the
   symmetric Student-t cannot follow the skew below 6 m/s or the cap at rated power.
+
+**Later years, never seen in fitting** (5,000 normal rows per turbine and year; the
+binned curve is the IEC 61400-12-1 method of bins per turbine, with 5th-95th percentile
+intervals):
+
+| 2020 | Training rows | MAE | 90% coverage | Largest bin bias | Energy error |
+|---|---|---|---|---|---|
+| Bayesian spline | 9,000 | 44.3 kW | 0.90 | 11 kW | -0.6% |
+| Binned curve, all 2018-19 rows | 586,000 | 44.8 kW | 0.93 | 9 kW | -0.2% |
+| Binned curve, same rows as the spline | 9,000 | 45.6 kW | 0.91 | 23 kW | -0.4% |
+
+The spline matches the standard method built from 65 times more data and has the lowest
+MAE in every year from 2020 to 2024, with coverage between 0.87 and 0.90. The full binned
+curve is closer on total energy in 2020-2022. From the same 9,000 rows, the binned curve
+runs 9 to 23 kW low above 11 m/s and covers only 70% to 81% of rows there.
 
 ## Problems caught and how they were fixed
 
