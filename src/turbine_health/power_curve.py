@@ -97,3 +97,21 @@ def underperforming(df, ok, mad_floor=50.0, z_limit=-3.0):
     mad = g.transform(lambda p: (p - p.median()).abs().median())
     z = (df.loc[ok, "power"] - med) / np.maximum(1.4826 * mad, mad_floor)
     return (z < z_limit).reindex(df.index, fill_value=False)
+
+
+def binned_curve(ws_norm, power, width=0.5, min_rows=10, quantiles=(0.05, 0.95)):
+    """Method-of-bins power curve (IEC 61400-12-1): mean wind speed and mean power in each wind
+    speed bin, plus power quantiles for an empirical interval. Bins with fewer than min_rows rows
+    are dropped. Returns a frame sorted by wind speed with ws, power, n and one column per quantile."""
+    d = pd.DataFrame({"ws": np.asarray(ws_norm, float), "power": np.asarray(power, float)}).dropna()
+    g = d.groupby(np.floor(d["ws"] / width).rename("bin"))
+    out = g.agg(ws=("ws", "mean"), power=("power", "mean"), n=("power", "size"))
+    for q in quantiles:
+        out[f"q{round(q * 100):02d}"] = g["power"].quantile(q)
+    return out[out["n"] >= min_rows].sort_values("ws").reset_index(drop=True)
+
+
+def apply_binned_curve(curve, ws_norm, column="power"):
+    """Linear interpolation of a binned curve column at the given wind speeds; flat beyond the
+    first and last bins."""
+    return np.interp(np.asarray(ws_norm, float), curve["ws"].to_numpy(), curve[column].to_numpy())

@@ -126,3 +126,22 @@ def test_underperforming_groups_by_turbine():
                        "power": [1000.0] * 10 + [700.0] * 9 + [400.0]})
     under = pc.underperforming(df, pd.Series(True, index=df.index))
     assert under.tolist() == [False] * 19 + [True]
+
+
+def test_binned_curve_means_and_interpolation():
+    ws = np.array([4.1, 4.2, 4.4, 5.1, 5.3, 9.0])
+    power = np.array([100.0, 110.0, 120.0, 300.0, 310.0, 999.0])
+    curve = pc.binned_curve(ws, power, width=0.5, min_rows=2)
+    # the 9 m/s bin has one row and is dropped
+    assert curve["n"].tolist() == [3, 2]
+    assert curve["ws"].tolist() == pytest.approx([4.2333, 5.2], abs=1e-3)
+    assert curve["power"].tolist() == pytest.approx([110.0, 305.0])
+    assert {"q05", "q95"} <= set(curve.columns)
+    mid = (4.2333 + 5.2) / 2
+    got = pc.apply_binned_curve(curve, [3.0, mid, 12.0])
+    assert got == pytest.approx([110.0, 207.5, 305.0], abs=0.1)
+
+
+def test_binned_curve_ignores_missing():
+    curve = pc.binned_curve([4.1, np.nan, 4.2], [100.0, 50.0, np.nan], min_rows=1)
+    assert curve["n"].tolist() == [1] and curve["power"].tolist() == [100.0]
