@@ -17,6 +17,10 @@ MM92 turbines at Kelmarsh wind farm, from their 10-minute SCADA data and event l
   anemometer are measurement changes: anemometer drift on turbines 2 and 4 (own-anemometer
   changes track it with correlation -0.89 over 30 turbine-years) and a 50 degree wind
   direction offset on turbine 6.
+- **Data lake.** A DuckDB layer keeps all 323 signals of the raw exports (41.5 GB of CSV)
+  as 2.4 GB of Parquet partitioned by turbine and year, rebuilt in about 4 minutes, and
+  rebuilds the cleaned tables in SQL. They match the pandas pipeline row for row, with
+  0.02% of values one float32 step apart.
 
 The notebooks hold the analysis; `src/turbine_health` holds the same steps as a tested
 package.
@@ -25,7 +29,23 @@ package.
 
 [Kelmarsh wind farm data](https://zenodo.org/records/16807551), released by Cubico
 Sustainable Investments under CC-BY-4.0. Notebook 01 downloads it into `data/raw/`
-(about 3.7 GB of zipped SCADA, not stored in git).
+(about 3.7 GB of zipped SCADA, not stored in git). Notebook 10 turns the zips into a
+Parquet lake in `data/lake/` (also not in git):
+
+```
+data/lake/bronze/scada/turbine=1/year=2016/part.parquet   every signal, as exported
+data/lake/bronze/events/turbine=1/year=2016/part.parquet  event logs, as exported
+data/lake/silver/scada.parquet                            kept signals, cleaned
+data/lake/silver/events.parquet                           event logs, parsed
+```
+
+```python
+from turbine_health import lake
+
+con = lake.connect("data/lake")   # views bronze_scada, bronze_events, silver_scada, silver_events
+con.execute('SELECT turbine, year, avg("Blade angle (pitch position) B (°)") '
+            "FROM bronze_scada GROUP BY ALL").df()
+```
 
 ## Setup
 
@@ -37,8 +57,8 @@ uv run pytest
 
 ## Package
 
-`src/turbine_health` holds the steps of notebooks 02 to 07, with 55 unit tests. CI runs
-ruff and pytest on every push.
+`src/turbine_health` holds the steps of notebooks 02 to 07 and 10, with 59 unit tests.
+CI runs ruff and pytest on every push.
 
 | Module | Contents |
 |---|---|
@@ -49,6 +69,7 @@ ruff and pytest on every push.
 | `monitoring` | daily fleet-relative residuals, EWMA charts, alert episodes |
 | `evaluation` | alerts scored against event-log episodes, with a chance baseline |
 | `bayes_curve` | the Bayesian power curve: NumPyro model and fit, NumPy prediction from saved draws |
+| `lake` | DuckDB Parquet lake: raw exports to bronze, notebook 02's cleaned tables rebuilt in SQL as silver |
 
 ```python
 from turbine_health import bayes_curve as bc
@@ -70,6 +91,7 @@ Fitting 9,000 rows takes under five minutes with four chains on CPU.
 7. `07_bayesian_power_curve.ipynb`: hierarchical Bayesian power curve in NumPyro (logistic, Richards and monotone spline), convergence checks, turbine shifts against the fleet.
 8. `08_power_curve_checks_and_turbines.ipynb`: posterior predictive checks; turbine shifts by year for 2018-2024 against each turbine's own anemometer and against its neighbours' wind; turbine 6's wind direction offset.
 9. `09_holdout_period.ipynb`: the power curve from the package tested on 2020-2024, years it never saw, against the IEC method of bins.
+10. `10_duckdb_lake.ipynb`: the raw exports as a DuckDB Parquet lake (bronze and silver), checked value by value against notebook 02's tables; read times; a blade pitch check using signals notebook 02 dropped.
 
 ## Results
 
@@ -192,3 +214,5 @@ runs 9 to 23 kW low above 11 m/s and covers only 70% to 81% of rows there.
   given wind speed, not annual production or availability.
 - The neighbours' wind is defined only when at least three neighbours run normally, so
   periods when most of the farm is down drop out of that comparison.
+- The lake runs on one machine and is rebuilt whole from the zips, with no incremental
+  loading of new exports. Notebooks 03 to 09 still read notebook 02's Parquet files.

@@ -11,3 +11,6 @@ data/raw/*
 data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
+
+# the DuckDB lake is rebuilt by notebook 10 from the raw zips
+data/lake
