@@ -27,6 +27,7 @@ uv run jupyter lab
 5. `05_residual_monitoring.ipynb`: daily residuals relative to the fleet, EWMA control charts and alert episodes.
 6. `06_alerts_vs_event_logs.ipynb`: alerts scored against component stops in the event logs, compared with chance; three case studies.
 7. `07_bayesian_power_curve.ipynb`: hierarchical Bayesian power curve in NumPyro (logistic, Richards and monotone spline), convergence checks, turbine shifts against the fleet.
+8. `08_power_curve_checks_and_turbines.ipynb`: posterior predictive checks; turbine shifts by year for 2018-2024 against each turbine's own anemometer and against its neighbours' wind; turbine 6's wind direction offset.
 
 ## Results so far
 
@@ -65,6 +66,9 @@ overload warnings, nothing beats chance.
 - Turbine 4's main bearing reads 2.9 °C lower after a six-week sensor outage in 2023,
   which produces a 530-day alert. The alert rule needs a reset after a sensor or
   component is replaced, and the SCADA does not record when that happens.
+- Turbine 6's apparent 6-7% gain against its neighbours in 2023-24 was its wind direction
+  signal, which read 50 degrees off from June 2023 to July 2024. With the other turbines'
+  direction the gain falls to its 2020-22 level.
 
 **Bayesian power curve** (NumPyro, 1,500 rows per turbine from 2018-2019, checked on
 another 1,500 per turbine; bias is the largest mean error in a 1 m/s bin with at least
@@ -82,6 +86,19 @@ effective draws, no divergences) once the chains start at the prior median. In 2
 the turbines sit within 0.05 m/s of the fleet curve: turbine 4 needs 0.053 m/s more wind
 (about 20 kW less at 8 m/s), turbine 5 0.041 m/s less.
 
+**Comparing the turbines, 2018-2024.** The same model with a shift for every turbine and
+year, fitted once against each turbine's own anemometer and once against the median wind
+of its running neighbours:
+
+- Against the neighbours' wind, no turbine's output moves more than 1.6% from its 2018-19
+  level in any year from 2020 to 2024; 2 of 30 turbine-year intervals exclude zero, no
+  more than chance.
+- Against their own anemometers, changes reach 4.3%, and they follow the anemometers: the
+  gap between the two estimates correlates at -0.89 with how far each anemometer moved
+  against its neighbours. Turbines 2 and 4 both changed anemometer readings in 2022.
+- The held-out rows are calibrated overall (9.5% outside the 90% intervals), but the
+  symmetric Student-t cannot follow the skew below 6 m/s or the cap at rated power.
+
 ## Problems caught and how they were fixed
 
 | # | Problem | How it was caught | Fix | Effect | Notebook |
@@ -97,5 +114,4 @@ the turbines sit within 0.05 m/s of the fleet curve: turbine 4 needs 0.053 m/s m
 | 9 | "All alerts catch 6 of 6 component stops" sounds perfect | Same alerts moved to random times catch 75% | Every score is reported next to its chance level | Real gain is in precision (about 2x chance), not recall | 06 |
 | 10 | Turbine 4 appeared to gain 5% in output by 2024 | Notebook 02 found its anemometers drifting apart from 2022 | Predicted power from the median wind speed of the other five turbines | Gain within ±1%: a measurement change, not better performance | 06 |
 
-Next: posterior predictive checks and a comparison of the turbines with uncertainty,
-including turbine 4 against its neighbours' wind.
+Next: test the power curve on a held-out period and port it into the package with tests.
